@@ -156,7 +156,7 @@ def get_transforms():
 def train_model(model, train_loader, val_loader, num_epochs=10, learning_rate=0.001):
     """Train the model"""
 
-    device = torch.accelerator.current_accelerator() if torch.cuda.is_available() else torch.device('cpu')
+    device = get_device()
     model.to(device)
 
     criterion = nn.CrossEntropyLoss()
@@ -240,7 +240,7 @@ def train_model(model, train_loader, val_loader, num_epochs=10, learning_rate=0.
 
 def evaluate_model(model, test_loader):
 
-    device = torch.accelerator.current_accelerator() if torch.cuda.is_available() else torch.device('cpu')
+    device = get_device()
     model.to(device)
     model.eval()
 
@@ -278,6 +278,11 @@ def evaluate_model(model, test_loader):
     plt.show()
 
     return accuracy, all_predictions, all_labels
+
+
+def get_device():
+    return torch.accelerator.current_accelerator() if torch.accelerator.is_available() else torch.device('cpu')
+
 
 def plot_training_history(train_losses, val_losses, train_accuracies, val_accuracies):
     """Plot training history"""
@@ -353,7 +358,7 @@ def main():
     # Create model
     model = AIRealClassifier(num_classes=2, pretrained=True)
 
-    print(f'\nUsing device: {torch.accelerator.current_accelerator() if torch.accelerator.is_available() else torch.device('cpu')}')
+    print(f'\nUsing device: {torch.accelerator.current_accelerator() if torch.accelerator.is_available() else torch.device("cpu")}')
     print(f'Model parameters: {sum(p.numel() for p in model.parameters() if p.requires_grad):,}')
 
     # Train model
@@ -450,7 +455,7 @@ def load_data_splits(save_dir='data_splits'):
 def predict_single_image(model_path, image_path):
     """Predict whether a single image is AI-generated or real"""
 
-    device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
+    device =  get_device()
 
     # Load model
     model = AIRealClassifier(num_classes=2, pretrained=False)
@@ -481,9 +486,9 @@ def predict_single_image(model_path, image_path):
 def predict_batch_images(model_path, image_folder, batch_size=32):
     """Predict on a batch of images in a folder"""
 
-    device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
+    device =  get_device()
 
-    # Load model
+# Load model
     model = AIRealClassifier(num_classes=2, pretrained=False)
     model.load_state_dict(torch.load(model_path, map_location=device))
     model.to(device)
@@ -598,8 +603,10 @@ def main_with_split_saving():
 
     # Create model
     model = AIRealClassifier(num_classes=2, pretrained=True)
+    device =  get_device()
 
-    print(f'\nUsing device: {torch.device("cuda" if torch.cuda.is_available() else "cpu")}')
+
+    print(f'\nUsing device: {device}')
     print(f'Model parameters: {sum(p.numel() for p in model.parameters() if p.requires_grad):,}')
 
     # Train model

@@ -178,7 +178,7 @@ def get_transforms():
 def train_model(model, train_loader, val_loader, num_epochs=15, learning_rate=0.001, patience=5):
     """Train the model with early stopping"""
 
-    device = torch.accelerator.current_accelerator() if torch.accelerator.is_available() else torch.device('cuda')
+    device = get_device()
     model.to(device)
 
     # Use focal loss for better handling of class imbalance (if any)
@@ -300,10 +300,15 @@ def train_model(model, train_loader, val_loader, num_epochs=15, learning_rate=0.
 
     return train_losses, val_losses, train_accuracies, val_accuracies
 
+
+def get_device():
+    return torch.accelerator.current_accelerator() if torch.accelerator.is_available() else torch.device('cpu')
+
+
 def evaluate_model(model, test_loader):
     """Evaluate the model on test set"""
 
-    device = torch.accelerator.current_accelerator() if torch.accelerator.is_available() else torch.device('cuda')
+    device = get_device()
     model.to(device)
     model.eval()
 
@@ -436,7 +441,7 @@ def main():
     total_params = sum(p.numel() for p in model.parameters())
     trainable_params = sum(p.numel() for p in model.parameters() if p.requires_grad)
 
-    print(f'\nUsing device: {torch.accelerator.current_accelerator() if torch.accelerator.is_available() else torch.device("cuda")}')
+    print(f'\nUsing device: {get_device()}')
     print(f'DenseNet variant: {densenet_variant}')
     print(f'Total parameters: {total_params:,}')
     print(f'Trainable parameters: {trainable_params:,}')
@@ -467,7 +472,7 @@ def main():
 def predict_single_image(model_path, image_path, densenet_variant='densenet121'):
     """Predict whether a single image is AI-generated or real"""
 
-    device = torch.accelerator.current_accelerator() if torch.accelerator.is_available() else torch.device('cuda')
+    device = get_device()
 
     # Load model
     model = AIRealClassifierDenseNet(num_classes=2, densenet_variant=densenet_variant, pretrained=False)
@@ -501,7 +506,7 @@ def predict_single_image(model_path, image_path, densenet_variant='densenet121')
 
     return predicted_class, confidence, ai_prob, real_prob
 
-def analyze_dataset_balance(image_paths, labels):
+def analyze_dataset_balance(labels):
     """Analyze the balance of the dataset"""
     ai_count = sum(1 for label in labels if label == 0)
     real_count = sum(1 for label in labels if label == 1)

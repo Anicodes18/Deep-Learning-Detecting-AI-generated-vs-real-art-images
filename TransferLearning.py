@@ -3,7 +3,7 @@ import torch.nn as nn
 import torch.optim as optim
 from torch.utils.data import DataLoader, Dataset
 from torchvision import transforms, models
-from sklearn.metrics import accuracy_score, classification_report, confusion_matrix
+from sklearn.metrics import accuracy_score, classification_report, confusion_matrix, roc_curve, roc_auc_score, precision_score, recall_score, f1_score, auc
 from sklearn.model_selection import train_test_split
 import os
 from PIL import Image
@@ -112,6 +112,7 @@ class AIRealClassifier(nn.Module):
         super(AIRealClassifier, self).__init__()
 
         # Load pre-trained ResNet50
+        self.pretrained = pretrained
         self.backbone = models.resnet50(weights=models.ResNet50_Weights.DEFAULT)
 
         # Freeze early layers (optional - can be unfrozen for fine-tuning)
@@ -246,24 +247,33 @@ def evaluate_model(model, test_loader):
 
     all_predictions = []
     all_labels = []
+    all_probabilities = []
 
     with torch.no_grad():
         for images, labels in tqdm(test_loader, desc='Evaluating'):
             images = images.to(device)
             outputs = model(images)
+            probabilities = torch.softmax(outputs, dim=1)
             _, predicted = torch.max(outputs, 1)
 
             all_predictions.extend(predicted.cpu().numpy())
             all_labels.extend(labels.numpy())
+            all_probabilities.extend(probabilities[:, 1].cpu().numpy())
 
     # Calculate metrics
     accuracy = accuracy_score(all_labels, all_predictions)
     print(f'Test Accuracy: {accuracy:.4f}')
 
+    # Calculate AUC
+    auc_score = roc_auc_score(all_labels, all_probabilities)
+    print(f'AUC Score: {auc_score:.4f}')
+
     # Classification report
     class_names = ['AI Generated', 'Real']
     print('\nClassification Report:')
     print(classification_report(all_labels, all_predictions, target_names=class_names))
+
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(15, 6))
 
     # Confusion matrix
     cm = confusion_matrix(all_labels, all_predictions)
@@ -277,7 +287,105 @@ def evaluate_model(model, test_loader):
     plt.savefig('confusion_matrix.png', dpi=300, bbox_inches='tight')
     plt.show()
 
-    return accuracy, all_predictions, all_labels
+    return accuracy, auc_score, all_predictions, all_labels, all_probabilities
+
+
+def plot_detailed_auc_analysis(all_labels, all_probabilities, save_path='auc_analysis.png'):
+    """Create detailed AUC analysis plots"""
+
+    # Calculate ROC curve
+    fpr, tpr, thresholds = roc_curve(all_labels, all_probabilities)
+    roc_auc = auc(fpr, tpr)
+
+    # Create subplot figure
+    fig, ((ax1, ax2), (ax3, ax4)) = plt.subplots(2, 2, figsize=(15, 12))
+
+    # 1. ROC Curve with optimal threshold
+    ax1.plot(fpr, tpr, color='darkorange', lw=2,
+             label=f'ROC curve (AUC = {roc_auc:.3f})')
+    ax1.plot([0, 1], [0, 1], color='navy', lw=2, linestyle='--')
+
+    # Find optimal threshold (Youden's J statistic)
+    optimal_idx = np.argmax(tpr - fpr)
+    optimal_threshold = thresholds[optimal_idx]
+    ax1.plot(fpr[optimal_idx], tpr[optimal_idx], 'ro', markersize=8,
+             label=f'Optimal Threshold = {optimal_threshold:.3f}')
+
+    ax1.set_xlim([0.0, 1.0])
+    ax1.set_ylim([0.0, 1.05])
+    ax1.set_xlabel('False Positive Rate')
+    ax1.set_ylabel('True Positive Rate')
+    ax1.set_title('ROC Curve with Optimal Threshold')
+    ax1.legend(loc="lower right")
+    ax1.grid(True, alpha=0.3)
+
+    # 2. Threshold vs Precision/Recall/F1
+    from sklearn.metrics import precision_recall_curve, f1_score
+
+    thresholds_range = np.linspace(0, 1, 100)
+    precisions, recalls, f1_scores = [], [], []
+
+    for thresh in thresholds_range:
+        y_pred_thresh = (np.array(all_probabilities) >= thresh).astype(int)
+        if len(np.unique(y_pred_thresh)) > 1:  # Avoid division by zero
+            precisions.append(precision_score(all_labels, y_pred_thresh))
+            recalls.append(recall_score(all_labels, y_pred_thresh))
+            f1_scores.append(f1_score(all_labels, y_pred_thresh))
+        else:
+            precisions.append(0)
+            recalls.append(0)
+            f1_scores.append(0)
+
+    ax2.plot(thresholds_range, precisions, label='Precision', color='blue')
+    ax2.plot(thresholds_range, recalls, label='Recall', color='red')
+    ax2.plot(thresholds_range, f1_scores, label='F1-Score', color='green')
+    ax2.axvline(x=optimal_threshold, color='black', linestyle='--',
+                label=f'Optimal Threshold = {optimal_threshold:.3f}')
+    ax2.set_xlabel('Threshold')
+    ax2.set_ylabel('Score')
+    ax2.set_title('Metrics vs Threshold')
+    ax2.legend()
+    ax2.grid(True, alpha=0.3)
+
+    # 3. Precision-Recall Curve
+    precision, recall, pr_thresholds = precision_recall_curve(all_labels, all_probabilities)
+    pr_auc = auc(recall, precision)
+
+    ax3.plot(recall, precision, color='purple', lw=2,
+             label=f'PR curve (AUC = {pr_auc:.3f})')
+    ax3.set_xlabel('Recall')
+    ax3.set_ylabel('Precision')
+    ax3.set_title('Precision-Recall Curve')
+    ax3.legend()
+    ax3.grid(True, alpha=0.3)
+
+    # 4. Score Distribution by Class
+    ai_scores = [prob for prob, label in zip(all_probabilities, all_labels) if label == 0]
+    real_scores = [prob for prob, label in zip(all_probabilities, all_labels) if label == 1]
+
+    ax4.hist(ai_scores, bins=30, alpha=0.7, label='AI Generated', color='red', density=True)
+    ax4.hist(real_scores, bins=30, alpha=0.7, label='Real', color='blue', density=True)
+    ax4.axvline(x=optimal_threshold, color='black', linestyle='--',
+                label=f'Optimal Threshold = {optimal_threshold:.3f}')
+    ax4.set_xlabel('Prediction Score (Probability of Real)')
+    ax4.set_ylabel('Density')
+    ax4.set_title('Score Distribution by Class')
+    ax4.legend()
+    ax4.grid(True, alpha=0.3)
+
+    plt.tight_layout()
+    plt.savefig(save_path, dpi=300, bbox_inches='tight')
+    plt.show()
+
+    # Print detailed metrics at optimal threshold
+    y_pred_optimal = (np.array(all_probabilities) >= optimal_threshold).astype(int)
+    print(f"\nMetrics at Optimal Threshold ({optimal_threshold:.3f}):")
+    print(f"Accuracy: {accuracy_score(all_labels, y_pred_optimal):.4f}")
+    print(f"Precision: {precision_score(all_labels, y_pred_optimal):.4f}")
+    print(f"Recall: {recall_score(all_labels, y_pred_optimal):.4f}")
+    print(f"F1-Score: {f1_score(all_labels, y_pred_optimal):.4f}")
+
+    return optimal_threshold, roc_auc, pr_auc
 
 
 def get_device():
@@ -375,11 +483,18 @@ def main():
 
     # Evaluate on test set
     print('\nEvaluating on test set...')
-    test_accuracy, predictions, labels = evaluate_model(model, test_loader)
+    # test_accuracy, predictions, labels = evaluate_model(model, test_loader)
+    test_accuracy, auc_score, predictions, labels, probabilities = evaluate_model(model, test_loader)
 
-    print(f'\nFinal Test Accuracy: {test_accuracy:.4f}')
+    optimal_threshold, roc_auc, pr_auc = plot_detailed_auc_analysis(labels, probabilities)
 
-    return model, test_accuracy
+    print(f'\nFinal Results:')
+    print(f'Test Accuracy: {test_accuracy:.4f}')
+    print(f'ROC AUC: {roc_auc:.4f}')
+    print(f'PR AUC: {pr_auc:.4f}')
+    print(f'Optimal Threshold: {optimal_threshold:.4f}')
+
+    return model, test_accuracy, auc_score
 
 if __name__ == '__main__':
     main()

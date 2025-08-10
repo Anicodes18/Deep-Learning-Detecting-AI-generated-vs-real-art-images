@@ -12,3 +12,4 @@
 
 ### Train and Evaluate the model
     - python TransferLearning.py
+    - python DensenetTransferLearning.py

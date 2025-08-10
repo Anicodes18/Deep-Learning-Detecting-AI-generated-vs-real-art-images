@@ -1,7 +1,7 @@
 ## Follow the below given instructions to train and evaluate the model
 
 ### Set up virtual env and install requirements (works on mac or linux)
-    - python -m virtualenv --python=python3.12 venv2
+    - python -m virtualenv --python=python3.12 venv
     - source venv/bin/activate
     - pip install -r requirements.txt
 
